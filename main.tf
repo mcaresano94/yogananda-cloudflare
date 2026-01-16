@@ -9,10 +9,7 @@ resource "cloudflare_load_balancer_pool" "asia_pool" {
     name    = "asia-alb"
     address = var.asia_origin_hostname
     enabled = true
-    header {
-      header = "Host"
-      values = [var.domain]
-    }
+    # No header needed in grey cloud mode - direct DNS resolution
   }
   
   description        = "Asia region origin pool"
@@ -33,10 +30,7 @@ resource "cloudflare_load_balancer_pool" "europe_pool" {
     name    = "europe-alb"
     address = var.europe_origin_hostname
     enabled = true
-    header {
-      header = "Host"
-      values = [var.domain]
-    }
+    # No header needed in grey cloud mode - direct DNS resolution
   }
   
   description        = "Europe region origin pool"
@@ -57,10 +51,7 @@ resource "cloudflare_load_balancer_pool" "usa_pool" {
     name    = "usa-alb"
     address = var.usa_origin_hostname
     enabled = true
-    header {
-      header = "Host"
-      values = [var.domain]
-    }
+    # No header needed in grey cloud mode - direct DNS resolution
   }
   
   description        = "USA region origin pool"
@@ -72,7 +63,7 @@ resource "cloudflare_load_balancer_pool" "usa_pool" {
   check_regions = [var.health_check_region]
 }
 
-# Load Balancer with Geo Steering
+# Load Balancer with Geo Steering - GREY CLOUD MODE
 resource "cloudflare_load_balancer" "geo_lb" {
   zone_id = var.cloudflare_zone_id
   name    = "${var.domain}"
@@ -87,13 +78,18 @@ resource "cloudflare_load_balancer" "geo_lb" {
   # Fallback pool (used when all others fail)
   fallback_pool_id = cloudflare_load_balancer_pool.usa_pool.id
   
-  description = "Geo-steering load balancer for ${var.domain}"
-  ttl         = 30
-  proxied     = true
+  description = "Geo-steering load balancer for ${var.domain} (DNS-only mode)"
+  # ttl         = 30
+  proxied     = false  # ← GREY CLOUD MODE - DNS only, no proxy
   enabled     = true
   
   # Geo-steering configuration
   steering_policy = "geo"
+
+    location_strategy {
+    prefer_ecs = "geo"         # Use ECS for geo-steering when available
+    mode       = "resolver_ip" # Fallback to DNS resolver geolocation
+  }
   
   # Regional steering - route traffic based on user location
   region_pools {
@@ -111,7 +107,13 @@ resource "cloudflare_load_balancer" "geo_lb" {
       cloudflare_load_balancer_pool.usa_pool.id,
     ]
   }
-  
+  region_pools {
+    region = "SASIA"
+    pool_ids = [
+      cloudflare_load_balancer_pool.asia_pool.id,
+      cloudflare_load_balancer_pool.europe_pool.id,
+    ]
+  }
   region_pools {
     region = "WEUR"  # Western Europe
     pool_ids = [
@@ -144,7 +146,7 @@ resource "cloudflare_load_balancer" "geo_lb" {
     ]
   }
   
-  # Session affinity (optional - keeps users on same server)
+  # Session affinity - still works in DNS mode
   session_affinity = "cookie"
   session_affinity_ttl = 1800
 }
